@@ -1,0 +1,13 @@
+# Acesso ao controle sem ser administrador (Linux).
+# Instalação: sudo cp 70-sensedeck.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules && sudo udevadm trigger
+# Depois, reconecte o controle.
+
+# Leitura e escrita do controle (USB e Bluetooth).
+KERNEL=="hidraw*", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="0ce6", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="*054C:0CE6*", MODE="0660", TAG+="uaccess"
+
+# Esconder o controle físico dos jogos.
+SUBSYSTEM=="input", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="0ce6", MODE="0660", TAG+="uaccess"
+
+# Controle virtual, teclado e mouse simulados.
+KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0660", TAG+="uaccess", OPTIONS+="static_node=uinput"

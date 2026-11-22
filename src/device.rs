@@ -122,7 +122,8 @@ pub enum TextStatus {
 pub struct LiveConfig {
     pub want_connection: bool,
     pub search_until_connected: bool,
-    pub kill_steam_on_connect: bool,
+    #[allow(dead_code)]
+    pub steam_coexistence_mode: bool,
     pub lightshow_on_connect: bool,
     pub emulation: Emulation,
     pub hide_controller: bool,
@@ -152,7 +153,7 @@ impl Default for LiveConfig {
         Self {
             want_connection: false,
             search_until_connected: true,
-            kill_steam_on_connect: false,
+            steam_coexistence_mode: true,
             lightshow_on_connect: false,
             emulation: Emulation::Xbox360,
             hide_controller: false,
@@ -346,9 +347,6 @@ impl Worker {
     fn on_connected(&mut self) {
         self.last_output.clear();
         let live = lock(&self.hub.live).clone();
-        if live.kill_steam_on_connect {
-            thread::spawn(platform::kill_steam);
-        }
         if live.lightshow_on_connect {
             self.start_lightshow();
         }

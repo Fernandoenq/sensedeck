@@ -447,7 +447,7 @@ impl App {
         *live = device::LiveConfig {
             want_connection: want,
             search_until_connected: s.search_until_connected,
-            kill_steam_on_connect: s.kill_steam_on_connect,
+            steam_coexistence_mode: s.steam_coexistence_mode,
             lightshow_on_connect: s.lightshow_on_connect,
             emulation: s.emulation,
             hide_controller: s.hide_controller,
@@ -1994,12 +1994,21 @@ fn render_skin_bar(
 
         self.card(ui, area, tr(lang, "AUTO-PROFILE SWITCHER (JOGOS)", "AUTO-PROFILE SWITCHER (GAMES)"), |ui| {
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut search).hint_text(tr(lang, "Buscar jogos por nome ou executável (.exe)", "Search Games by Name or .exe")).desired_width(ui.available_width() - 220.0));
+                ui.add(egui::TextEdit::singleline(&mut search).hint_text(tr(lang, "Buscar jogos por nome ou executável (.exe)", "Search Games by Name or .exe")).desired_width((ui.available_width() - 410.0).max(180.0)));
+                if ui.button(RichText::new(tr(lang, "🎮 Importar Jogos Instalados na Steam", "🎮 Import Installed Steam Games")).family(bold()).color(p.cyan)).on_hover_text(tr(lang, "Escaneia e importa automaticamente todos os jogos instalados nas bibliotecas da Steam", "Scans and imports all games installed across Steam libraries")).clicked() {
+                    let steam_games = platform::find_steam_installed_games();
+                    for sg in steam_games {
+                        if !games.iter().any(|g| g.exe_name.eq_ignore_ascii_case(&sg.exe_name)) {
+                            games.push(sg);
+                            save = true;
+                        }
+                    }
+                }
                 if let Some(ref act) = active_name {
-                    let (badge_rect, _) = ui.allocate_exact_size(vec2(200.0, 22.0), Sense::hover());
+                    let (badge_rect, _) = ui.allocate_exact_size(vec2(150.0, 22.0), Sense::hover());
                     ui.painter().rect_filled(badge_rect, CornerRadius::same(4), Color32::from_rgba_unmultiplied(0, 229, 255, 35));
                     ui.painter().rect_stroke(badge_rect, CornerRadius::same(4), Stroke::new(1.0, p.cyan), egui::StrokeKind::Inside);
-                    ui.painter().text(badge_rect.center(), Align2::CENTER_CENTER, format!("⚡ ATIVO: {act}"), FontId::new(10.5, bold()), p.cyan);
+                    ui.painter().text(badge_rect.center(), Align2::CENTER_CENTER, format!("⚡ ATIVO: {act}"), FontId::new(10.0, bold()), p.cyan);
                 }
             });
             ui.add_space(8.0);
@@ -3090,13 +3099,25 @@ fn controller_settings(
     for (value, text) in [
         (&mut s.auto_connect, tr(lang, "Conectar automaticamente ao abrir", "Auto Connect when the app opens")),
         (&mut s.search_until_connected, tr(lang, "Procurar até o controle conectar", "Search until Controller connects")),
-        (&mut s.kill_steam_on_connect, tr(lang, "Fechar a Steam ao conectar", "Kill Steam on Connect")),
+        (&mut s.steam_coexistence_mode, tr(lang, "Modo de Coexistência com Steam Input (otimizado para Steam)", "Steam Input Coexistence Mode (optimized for Steam)")),
         (&mut s.disable_vibration, tr(lang, "Desativar vibração do controle", "Disable Controller Vibrations")),
         (&mut s.allow_incoming_vibration, tr(lang, "Permitir vibração recebida enquanto desativada", "Enable incoming Vibrations while disabled")),
         (&mut s.lightshow_on_connect, tr(lang, "Show de luzes ao conectar", "Play Lightshow on Connect")),
     ] {
         *changed |= ui.checkbox(value, text).changed();
     }
+
+    if platform::is_steam_running() {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("♨ Steam detectada:").color(Color32::from_rgb(0, 229, 255)).family(bold()));
+            ui.label(RichText::new(tr(
+                lang,
+                "O SenseDeck está emulando Xbox 360 com 1000Hz em segundo plano.",
+                "SenseDeck is emulating Xbox 360 at 1000Hz in the background."
+            )).color(Color32::from_rgb(180, 220, 255)));
+        });
+    }
+
     if ui.button(tr(lang, "Pré-visualizar show de luzes", "Preview Lightshow")).clicked() {
         *preview = true;
     }

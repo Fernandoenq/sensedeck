@@ -93,11 +93,279 @@ pub fn open_url(url: &str) {
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
 
-pub fn kill_steam() {
+/// Verifica de forma não-intrusiva se o processo da Steam (steam.exe) está em execução.
+pub fn is_steam_running() -> bool {
     #[cfg(windows)]
-    let _ = std::process::Command::new("taskkill").args(["/IM", "steam.exe", "/F"]).output();
+    {
+        steam_proc::is_steam_running()
+    }
+    #[cfg(not(windows))]
+    {
+        let output = std::process::Command::new("pgrep").arg("-x").arg("steam").output();
+        output.map(|o| o.status.success()).unwrap_or(false)
+    }
+}
+
+#[cfg(windows)]
+#[allow(non_snake_case)]
+mod steam_proc {
+    use std::ffi::c_void;
+
+    type HANDLE = *mut c_void;
+    type DWORD = u32;
+    type BOOL = i32;
+
+    const TH32CS_SNAPPROCESS: DWORD = 0x00000002;
+    const INVALID_HANDLE_VALUE: HANDLE = -1isize as HANDLE;
+
+    #[repr(C)]
+    #[allow(non_snake_case)]
+    struct PROCESSENTRY32W {
+        dwSize: DWORD,
+        cntUsage: DWORD,
+        th32ProcessID: DWORD,
+        th32DefaultHeapID: usize,
+        th32ModuleID: DWORD,
+        cntThreads: DWORD,
+        th32ParentProcessID: DWORD,
+        pcPriClassBase: i32,
+        dwFlags: DWORD,
+        szExeFile: [u16; 260],
+    }
+
+    unsafe extern "system" {
+        fn CreateToolhelp32Snapshot(dwFlags: DWORD, th32ProcessID: DWORD) -> HANDLE;
+        fn Process32FirstW(hSnapshot: HANDLE, lppe: *mut PROCESSENTRY32W) -> BOOL;
+        fn Process32NextW(hSnapshot: HANDLE, lppe: *mut PROCESSENTRY32W) -> BOOL;
+        fn CloseHandle(hObject: HANDLE) -> BOOL;
+    }
+
+    pub fn is_steam_running() -> bool {
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snap == INVALID_HANDLE_VALUE || snap.is_null() {
+                return false;
+            }
+            let mut pe = PROCESSENTRY32W {
+                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as DWORD,
+                cntUsage: 0,
+                th32ProcessID: 0,
+                th32DefaultHeapID: 0,
+                th32ModuleID: 0,
+                cntThreads: 0,
+                th32ParentProcessID: 0,
+                pcPriClassBase: 0,
+                dwFlags: 0,
+                szExeFile: [0u16; 260],
+            };
+            let mut found = false;
+            if Process32FirstW(snap, &mut pe) != 0 {
+                loop {
+                    let len = pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(pe.szExeFile.len());
+                    let name = String::from_utf16_lossy(&pe.szExeFile[..len]).to_lowercase();
+                    if name == "steam.exe" {
+                        found = true;
+                        break;
+                    }
+                    if Process32NextW(snap, &mut pe) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snap);
+            found
+        }
+    }
+}
+
+/// Localiza bibliotecas da Steam através do libraryfolders.vdf e lista jogos instalados.
+pub fn find_steam_installed_games() -> Vec<crate::settings::GameProfile> {
+    let mut results = Vec::new();
+    let mut library_dirs: Vec<PathBuf> = Vec::new();
+
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::RegKey;
+
+        // Tenta obter o caminho pelo Registro do Windows
+        if let Ok(steam_key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Valve\\Steam") {
+            if let Ok(steam_path) = steam_key.get_value::<String, _>("SteamPath") {
+                let p = PathBuf::from(steam_path.replace('/', "\\"));
+                if p.is_dir() {
+                    library_dirs.push(p);
+                }
+            }
+        }
+        for dp in [
+            PathBuf::from(r"C:\Program Files (x86)\Steam"),
+            PathBuf::from(r"C:\Program Files\Steam"),
+            PathBuf::from(r"D:\Steam"),
+            PathBuf::from(r"D:\SteamLibrary"),
+            PathBuf::from(r"E:\SteamLibrary"),
+        ] {
+            if dp.is_dir() && !library_dirs.contains(&dp) {
+                library_dirs.push(dp);
+            }
+        }
+    }
+
     #[cfg(target_os = "linux")]
-    let _ = std::process::Command::new("pkill").args(["-x", "steam"]).output();
+    {
+        if let Some(home) = dirs::home_dir() {
+            for dp in [
+                home.join(".local/share/Steam"),
+                home.join(".steam/steam"),
+                home.join(".steam/root"),
+            ] {
+                if dp.is_dir() && !library_dirs.contains(&dp) {
+                    library_dirs.push(dp);
+                }
+            }
+        }
+    }
+
+    let mut all_libraries: Vec<PathBuf> = Vec::new();
+    for base in &library_dirs {
+        if !all_libraries.contains(base) {
+            all_libraries.push(base.clone());
+        }
+        let vdf_path = base.join("steamapps").join("libraryfolders.vdf");
+        if let Ok(content) = std::fs::read_to_string(&vdf_path) {
+            for line in content.lines() {
+                let trimmed = line.trim();
+                if trimmed.starts_with("\"path\"") {
+                    let parts: Vec<&str> = trimmed.split('"').collect();
+                    if parts.len() >= 4 {
+                        let path_str = parts[3].replace(r"\\", r"\");
+                        let path = PathBuf::from(path_str);
+                        if path.is_dir() && !all_libraries.contains(&path) {
+                            all_libraries.push(path);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for lib in &all_libraries {
+        let steamapps = lib.join("steamapps");
+        let common = steamapps.join("common");
+        if !common.is_dir() {
+            continue;
+        }
+
+        let mut app_names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        if let Ok(entries) = std::fs::read_dir(&steamapps) {
+            for entry in entries.flatten() {
+                let file_name = entry.file_name().to_string_lossy().to_string();
+                if file_name.starts_with("appmanifest_") && file_name.ends_with(".acf") {
+                    if let Ok(acf_text) = std::fs::read_to_string(entry.path()) {
+                        let mut name = String::new();
+                        let mut installdir = String::new();
+                        for line in acf_text.lines() {
+                            let t = line.trim();
+                            if t.starts_with("\"name\"") {
+                                let parts: Vec<&str> = t.split('"').collect();
+                                if parts.len() >= 4 {
+                                    name = parts[3].to_string();
+                                }
+                            } else if t.starts_with("\"installdir\"") {
+                                let parts: Vec<&str> = t.split('"').collect();
+                                if parts.len() >= 4 {
+                                    installdir = parts[3].to_string();
+                                }
+                            }
+                        }
+                        if !name.is_empty() && !installdir.is_empty() {
+                            app_names.insert(installdir.to_lowercase(), name);
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Ok(entries) = std::fs::read_dir(&common) {
+            for entry in entries.flatten() {
+                let folder_path = entry.path();
+                if !folder_path.is_dir() {
+                    continue;
+                }
+                let folder_name = entry.file_name().to_string_lossy().to_string();
+                let lower_folder = folder_name.to_lowercase();
+                if lower_folder.starts_with("steamworks")
+                    || lower_folder.starts_with("steam controller")
+                    || lower_folder == "steamvr"
+                {
+                    continue;
+                }
+
+                let game_name = app_names
+                    .get(&lower_folder)
+                    .cloned()
+                    .unwrap_or_else(|| folder_name.clone());
+
+                let mut best_exe: Option<(String, String)> = None;
+                let find_exes = |dir: &std::path::Path| -> Vec<(String, String)> {
+                    let mut exes = Vec::new();
+                    if let Ok(entries) = std::fs::read_dir(dir) {
+                        for e in entries.flatten() {
+                            let p = e.path();
+                            if p.is_file() {
+                                if let Some(ext) = p.extension() {
+                                    if ext.eq_ignore_ascii_case("exe") {
+                                        let name = e.file_name().to_string_lossy().to_string();
+                                        let lower = name.to_lowercase();
+                                        if !lower.contains("unins")
+                                            && !lower.contains("setup")
+                                            && !lower.contains("crash")
+                                            && !lower.contains("vcredist")
+                                            && !lower.contains("dxsetup")
+                                            && !lower.contains("launcher_helper")
+                                        {
+                                            exes.push((name, p.to_string_lossy().to_string()));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    exes
+                };
+
+                let top_exes = find_exes(&folder_path);
+                if !top_exes.is_empty() {
+                    best_exe = Some(top_exes[0].clone());
+                } else {
+                    for sub in ["bin", "Binaries", "Binaries/Win64", "bin/x64"] {
+                        let sub_p = folder_path.join(sub);
+                        if sub_p.is_dir() {
+                            let sub_exes = find_exes(&sub_p);
+                            if !sub_exes.is_empty() {
+                                best_exe = Some(sub_exes[0].clone());
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if let Some((exe_name, exe_path)) = best_exe {
+                    if !results.iter().any(|g: &crate::settings::GameProfile| g.exe_name.eq_ignore_ascii_case(&exe_name)) {
+                        results.push(crate::settings::GameProfile {
+                            name: game_name,
+                            exe_name,
+                            exe_path,
+                            preset: crate::protocol::TriggerPreset::HairTrigger,
+                            emulation: crate::settings::Emulation::Xbox360,
+                            led_color: [0, 229, 255],
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    results
 }
 
 /// Identifica o processo da janela ativa em primeiro plano (nome do executável e caminho completo).

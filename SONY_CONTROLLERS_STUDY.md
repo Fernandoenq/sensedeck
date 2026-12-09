@@ -1,8 +1,8 @@
 # 🕹️ SUPER ESTUDO & ESPECIFICAÇÃO TÉCNICA: ECOSSISTEMA DE CONTROLES SONY PLAYSTATION
 
-> **Documento Oficial de Engenharia Reversa e Especificação de Hardware**  
-> **Destinado a:** Implementação de drivers, emuladores e utilitários nativos em Rust (SenseDeck / Craft Anything).  
-> **Autor:** Antigravity / SenseDeck Architecture  
+> **Documento Técnico de Engenharia e Especificação de Hardware HID**  
+> **Destinado a:** Implementação de drivers, emulação virtual e utilitários nativos em Rust (**SenseDeck**).  
+> **Autor:** Fernando Filho — SenseDeck Architecture  
 > **Data:** Novembro de 2026  
 
 ---

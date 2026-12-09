@@ -1,7 +1,10 @@
 [package]
 name = "sensedeck"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
+license = "MIT"
+description = "Ultra-lightweight 1000Hz PlayStation controller driver, adaptive-trigger manager & virtual gamepad emulator in Rust + egui"
+repository = "https://github.com/Fernandoenq/sensedeck"
 
 [dependencies]
 dirs = "7.0.0"

@@ -8,6 +8,18 @@
 
 Designed as a zero-bloat open-source alternative to heavy background suites: a **~6 MB single stripped binary**, **0.0% idle background CPU** in the system tray, and **< 25 MB RAM**.
 
+<p>
+  <a href="https://github.com/Fernandoenq/sensedeck/releases/tag/v1.0.0">
+    <img src="https://img.shields.io/badge/%E2%AC%87_Download_Release-v1.0.0_(Windows_%26_Linux)-22D3EE?style=for-the-badge" alt="Download Release v1.0.0" />
+  </a>
+</p>
+
+![SenseDeck Main Dashboard](docs/screenshots/dashboard.png)
+
+| Live 1000Hz Controller Telemetry | Sense2Key Profiles & Mapping |
+| :---: | :---: |
+| ![Controller Telemetry](docs/screenshots/controller.png) | ![Sense2Key Profiles](docs/screenshots/sense2key.png) |
+
 ---
 
 ## Highlights
